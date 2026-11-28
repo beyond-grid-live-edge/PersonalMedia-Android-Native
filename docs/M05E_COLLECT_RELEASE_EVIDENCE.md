@@ -48,6 +48,13 @@ It creates a new folder and ZIP under `dist\m05e-redistribution-evidence-*`:
 | `installed-copyrights/*.txt` | Copies unmodified installed vcpkg copyright files for libtorrent, OpenSSL and available Boost modules; inventories versions and SPDX fields where present |
 | `README.md` | Explains that this is incomplete evidence, **not** a redistributable corresponding-source archive |
 
+`InformationalPackageDirectories` reports Boost CMake target aliases (such as
+`boost_asio`) and the vcpkg `boost-uninstall` build helper separately, instead
+of presenting each as a missing runtime licence. This classification reflects
+the 28 November audit; verify it against your installed ports if they change.
+`MissingEvidence` is still used for actual absent required copyright files.
+Even a zero `MissingEvidence` count is **not** licence/source clearance.
+
 All original APKs, native libraries, installed vcpkg files and keys are left
 unchanged. No credentials, device bug reports or media files are deliberately
 collected. **Review the generated ZIP before sharing it.** In particular,
