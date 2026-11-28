@@ -108,6 +108,7 @@ New-Item -ItemType Directory -Path $copyrightRoot -Force | Out-Null
 
 $notices = @()
 $missing = @()
+$informational = @()
 $sharePath = Join-Path $NativeDepsRoot 'share'
 if (-not (Test-Path -LiteralPath $sharePath -PathType Container)) {
     $missing += 'Native-deps share directory unavailable; no installed copyright texts collected.'
@@ -119,7 +120,15 @@ if (-not (Test-Path -LiteralPath $sharePath -PathType Container)) {
     foreach ($dir in $dirs) {
         $source = Join-Path $dir.FullName 'copyright'
         if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
-            if ($dir.Name -notin @('boost', 'boost-1.92.0')) {
+            if ($dir.Name -like 'boost_*') {
+                # vcpkg/Boost CMake target aliases; the actual hyphenated
+                # boost-* ports carry their own copyright files.
+                $informational += "Boost CMake target directory (no separate notice): $($dir.Name)"
+            } elseif ($dir.Name -eq 'boost-uninstall') {
+                # vcpkg's empty, build-system-only uninstall helper (MIT),
+                # not a runtime library. See ports/boost-uninstall/vcpkg.json.
+                $informational += 'vcpkg Boost uninstall helper is an empty package; no runtime copyright file.'
+            } elseif ($dir.Name -notin @('boost', 'boost-1.92.0')) {
                 $missing += "No copyright file for installed package $($dir.Name)"
             }
             continue
@@ -171,6 +180,7 @@ $report = [ordered]@{
     UpstreamMpvArchive = $mpvRecord
     LibraryByteComparisons = $comparisons
     InstalledCopyrightFiles = $notices
+    InformationalPackageDirectories = $informational
     MissingEvidence = $missing
     RemainingTasks = @(
         'Collect exact corresponding source for the complete GPL-covered combined APK, including build scripts and patches.',
@@ -207,6 +217,7 @@ Compress-Archive -LiteralPath $outputDir -DestinationPath $archivePath -Compress
 Write-Host "PASS: exact signed M05e APK SHA-256 verified: $actualApkHash" -ForegroundColor Green
 Write-Host "ARM64 libraries inventoried: $($apkNative.Count)" -ForegroundColor Cyan
 Write-Host "Installed copyright texts copied: $($notices.Count)" -ForegroundColor Cyan
+Write-Host "Build-system/alias directories classified separately: $($informational.Count)" -ForegroundColor Cyan
 if ($mpvRecord.Found) {
     Write-Host "Upstream mpv-android APK matches recorded hash: $($mpvRecord.MatchesRecordedHash)" -ForegroundColor Cyan
 } else {
