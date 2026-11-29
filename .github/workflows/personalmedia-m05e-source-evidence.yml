@@ -1,0 +1,101 @@
+name: PersonalMedia M05e ARM64 source evidence (review only)
+
+# Deliberately manual: never runs for pull requests, tags, or app releases.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: personalmedia-m05e-source-evidence
+  cancel-in-progress: false
+
+jobs:
+  collect-source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      VCPKG_REVISION: 177e8175121536d414f405ed8b3099b325a42638
+      VCPKG_MAX_CONCURRENCY: '2'
+      VCPKG_DISABLE_METRICS: '1'
+    steps:
+      - name: Check out Android source-evidence collector only
+        uses: actions/checkout@v4
+
+      - name: Install host build tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential autoconf automake libtool pkg-config \
+            ninja-build cmake zip unzip curl git python3 perl nasm
+
+      - name: Set up Android SDK and matching NDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android NDK 27.0.12077973
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install 'ndk;27.0.12077973'
+          NDK="$ANDROID_SDK_ROOT/ndk/27.0.12077973"
+          test -f "$NDK/build/cmake/android.toolchain.cmake"
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK" >> "$GITHUB_ENV"
+
+      - name: Recreate exact ARM64 API-26 static triplet
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pm-triplets"
+          cat > "$RUNNER_TEMP/pm-triplets/pm-arm64-android.cmake" <<'TRIPLET'
+          set(VCPKG_TARGET_ARCHITECTURE arm64)
+          set(VCPKG_CRT_LINKAGE static)
+          set(VCPKG_LIBRARY_LINKAGE static)
+          set(VCPKG_CMAKE_SYSTEM_NAME Android)
+          set(VCPKG_CMAKE_SYSTEM_VERSION 26)
+          set(VCPKG_MAKE_BUILD_TRIPLET "--host=aarch64-linux-android")
+          set(VCPKG_CMAKE_CONFIGURE_OPTIONS -DANDROID_ABI=arm64-v8a)
+          TRIPLET
+
+      - name: Bootstrap exact historical vcpkg revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --quiet https://github.com/microsoft/vcpkg.git "$RUNNER_TEMP/vcpkg"
+          git -C "$RUNNER_TEMP/vcpkg" checkout --quiet "$VCPKG_REVISION"
+          test "$(git -C "$RUNNER_TEMP/vcpkg" rev-parse HEAD)" = "$VCPKG_REVISION"
+          "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+          echo "VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
+
+      - name: Recreate libtorrent core dependency source trees
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Same feature set, NDK, triplet and revision as the tested M05e
+          # static-dependency artifact. No APK or signing keys are involved.
+          "$VCPKG_ROOT/vcpkg" install 'libtorrent[core]:pm-arm64-android' \
+            "--overlay-triplets=$RUNNER_TEMP/pm-triplets" --disable-metrics
+          test -f "$VCPKG_ROOT/installed/pm-arm64-android/share/libtorrent/copyright"
+          test -f "$VCPKG_ROOT/installed/pm-arm64-android/share/openssl/copyright"
+
+      - name: Package downloaded and patched source candidates
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/M05e-Package-Vcpkg-Source-Evidence.py \
+            --vcpkg-root "$VCPKG_ROOT" \
+            --triplet "$RUNNER_TEMP/pm-triplets/pm-arm64-android.cmake" \
+            --out-dir "$GITHUB_WORKSPACE/dist/m05e-source-evidence"
+
+      - name: Upload review-only source evidence candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: PersonalMedia-M05e-vcpkg-arm64-source-candidate
+          path: |
+            dist/m05e-source-evidence/PersonalMedia-M05e-vcpkg-arm64-source-candidate.zip
+            dist/m05e-source-evidence/PersonalMedia-M05e-vcpkg-arm64-source-candidate.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
