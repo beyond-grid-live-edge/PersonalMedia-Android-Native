@@ -17,6 +17,9 @@ internal class StremioWatchedStore(context: Context, accountEmail: String) {
         .joinToString("") { "%02x".format(it) }
     private val prefs = context.getSharedPreferences("pm_stremio_watched_$namespace", Context.MODE_PRIVATE)
 
+    /** Erases only this account's imported flags and pending local edits. */
+    @Synchronized fun clear(): Boolean = prefs.edit().clear().commit()
+
     var twoWayEnabled: Boolean
         get() = prefs.getBoolean("twoWayEnabled", false)
         set(value) { prefs.edit().putBoolean("twoWayEnabled", value).apply() }

@@ -130,9 +130,11 @@ class StremioClient(private val context: Context) {
     private suspend fun saveToken() = withContext(Dispatchers.IO) {
         prefs.edit().putString("auth_key", token).apply()
     }
-    fun signOut() {
+    /** Returns false if Android could not durably remove the stored session key. */
+    fun signOut(): Boolean {
+        if (!prefs.edit().remove("auth_key").commit()) return false
         token = ""; email = ""; addons = emptyList(); catalogs = emptyList(); installedDescriptors = emptyList()
-        prefs.edit().remove("auth_key").apply()
+        return true
     }
     suspend fun refreshAddons() {
         require(loggedIn) { "Sign in to Stremio" }

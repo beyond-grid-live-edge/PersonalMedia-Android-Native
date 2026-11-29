@@ -805,6 +805,7 @@ private fun SettingsScreen(count: Int, loggedIn: Boolean,
     var catalogReport by remember { mutableStateOf("") }
     var confirmRepair by remember { mutableStateOf(false) }
     var confirmMissing by remember { mutableStateOf(false) }
+    var showPrivacyPolicy by remember { mutableStateOf(false) }
     var artworkLanguageDraft by remember { mutableStateOf(artworkPreferences.language) }
     val phoneUi = LocalConfiguration.current.smallestScreenWidthDp < 600
     Column(Modifier.fillMaxSize().background(if (phoneUi) phoneNavy else bg)
@@ -824,6 +825,19 @@ private fun SettingsScreen(count: Int, loggedIn: Boolean,
             if (catalogReport.isNotEmpty()) Text(catalogReport, color = accent)
             Text("Folder scanning is permission-dependent. Optional metadata and artwork enrichment is managed separately below.",
                 color = muted, style = MaterialTheme.typography.bodySmall)
+        }
+        SettingsBlock("PRIVACY", "Your data and external services") {
+            Text("PersonalMedia does not require its own account. Your local media index stays on " +
+                "your device unless you choose to export a backup. Backups are unencrypted.",
+                color = muted, style = MaterialTheme.typography.bodySmall)
+            Text("Optional features contact other services: Stremio sign-in and add-ons, " +
+                "metadata providers, internet TV streams and torrent peers. Stremio's session key " +
+                "is stored with Android Keystore-backed encryption. Torrent peers can see your IP.",
+                color = muted, style = MaterialTheme.typography.bodySmall)
+            Text("Sign out or clear on-device Stremio data from Stremio → Settings. " +
+                "Deleting data held by Stremio or an add-on must be arranged with that provider.",
+                color = muted, style = MaterialTheme.typography.bodySmall)
+            PmRoundButton("Read privacy policy") { showPrivacyPolicy = true }
         }
         SettingsBlock("LIBRARY INTEGRITY", "Catalog repair & safe reconciliation") {
             SettingsRow("Exact duplicate file records", "$duplicateRecords")
@@ -1050,6 +1064,37 @@ private fun SettingsScreen(count: Int, loggedIn: Boolean,
                     Intent(Intent.ACTION_VIEW, Uri.parse("https://www.wikimedia.org"))) }
             }
         }
+        if (showPrivacyPolicy) AlertDialog(
+            onDismissRequest = { showPrivacyPolicy = false },
+            title = { Text("PersonalMedia Privacy Policy") },
+            text = {
+                Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("PersonalMedia runs your local media library on your device. " +
+                        "No PersonalMedia account is required. Selected media folder permissions, " +
+                        "titles, positions and playback preferences are stored on the device.")
+                    Text("Optional Stremio sign-in sends your Stremio credentials directly to " +
+                        "Stremio over HTTPS. Your password is not stored; the session key is " +
+                        "encrypted with Android Keystore-backed preferences. Local Stremio " +
+                        "watch history and catalogue caches remain until you clear them.")
+                    Text("Stremio add-ons, artwork services, live-TV providers and remote " +
+                        "streaming servers may receive searches, title identifiers and your IP. " +
+                        "Some user-installed add-ons use unencrypted HTTP. Optional torrent " +
+                        "peers and trackers can see your IP when you enable peer-to-peer mode.")
+                    Text("Exported PersonalMedia backups are unencrypted JSON. You choose " +
+                        "where to save them; a cloud document provider may handle their data. " +
+                        "Downloaded media stays in your chosen location until you delete it.")
+                    Text("Stremio → Settings offers Sign out and Clear on-device Stremio " +
+                        "data. These options do not delete a Stremio cloud account or remove " +
+                        "downloads. Other services control their own data; contact them for " +
+                        "remote data access or deletion. You can clear PersonalMedia's local " +
+                        "app storage through Android Settings.")
+                    Text("This app does not provide rights to third-party content. " +
+                        "PersonalMedia's public privacy-policy address and developer contact " +
+                        "will be provided in its Google Play listing.")
+                }
+            },
+            confirmButton = { TextButton(onClick = { showPrivacyPolicy = false }) { Text("Close") } })
         if (backupCandidate != null) AlertDialog(onDismissRequest = onCancelRestore,
             title = { Text("Restore PersonalMedia backup?") },
             text = { Text(backupCandidate.preview + "\n\n" +
