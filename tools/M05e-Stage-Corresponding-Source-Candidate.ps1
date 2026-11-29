@@ -81,7 +81,7 @@ if ($IncludeLocalSource) {
         'app/build.gradle.kts', 'app/proguard-rules.pro',
         'build.gradle.kts', 'settings.gradle.kts', 'gradlew', 'gradlew.bat',
         'gradle/wrapper/gradle-wrapper.properties', 'gradle/libs.versions.toml',
-        'LICENSE', '.gitignore', 'README.md',
+        'LICENSE', 'THIRD_PARTY_NOTICES.md', '.gitignore', 'README.md',
         'tools/STR5B-triplets',
         'tools/STR5B-Build-Libtorrent.ps1',
         'tools/STR5C-Build-With-Cloud-Libraries.ps1',
@@ -135,6 +135,11 @@ if ($IncludeLocalSource) {
         }
     }
     if ($copiedFiles.Count -eq 0) { $warnings += 'No first-party source files were copied.' }
+    foreach ($requiredDocument in @('LICENSE', 'THIRD_PARTY_NOTICES.md')) {
+        if ($requiredDocument -notin @($copiedFiles | ForEach-Object { $_.Path })) {
+            $warnings += "Required distribution document absent from the local source snapshot: $requiredDocument"
+        }
+    }
 } else {
     $warnings += 'First-party source snapshot omitted: -IncludeLocalSource not used.'
 }
