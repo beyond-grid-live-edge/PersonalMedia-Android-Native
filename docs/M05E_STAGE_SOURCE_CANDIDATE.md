@@ -43,7 +43,7 @@ not match the original tested M05e file.
 
 | Source | Behaviour |
 | --- | --- |
-| PersonalMedia source | With `-IncludeLocalSource`, copies an allow-listed snapshot of Kotlin, C++, Java, Android resources, manifest, selected Gradle files, native build scripts and GitHub Action workflow |
+| PersonalMedia source | With `-IncludeLocalSource`, copies an allow-listed snapshot of Kotlin, C++, Java, Android resources, manifest, selected Gradle files, native build scripts, GitHub Action workflow, `LICENSE` and `THIRD_PARTY_NOTICES.md` |
 | Native dependencies | Reads `PM_STR5C_BUILD_INFO.json` to validate Android API 26, NDK `27.0.12077973`, c++_static and the **exact vcpkg commit**; copies installed Boost/libtorrent/OpenSSL copyright files |
 | MPV source | With `-DownloadUpstream`, fetches official full-commit source archives for `mpv-android`, `mpv`, FFmpeg, dav1d, libass and libplacebo |
 | vcpkg source/build recipes | Downloads the official vcpkg repository at the exact commit recorded in the imported cloud dependency artifact |
@@ -56,6 +56,14 @@ The output goes to `dist\m05e-source-candidate-<date>-<time>\` and a ZIP of
 that directory, with `candidate-manifest.json`. The manifest records each
 source archive URL, full commit SHA, download result, actual SHA-256, copied
 first-party file hashes and unresolved requirements.
+
+The collector now warns explicitly if `LICENSE` or `THIRD_PARTY_NOTICES.md`
+is missing from the local project. The user's first collection on
+2026-11-28 predates this check and did **not** include either document.
+Do not alter an existing manifest or candidate ZIP by hand; restore the
+documents and generate a new snapshot if they are needed in that snapshot.
+For the separate hash comparison of the original 144-file snapshot, see
+[`M05E_COMPARE_GITHUB_SOURCE.md`](M05E_COMPARE_GITHUB_SOURCE.md).
 
 ## Important privacy and accuracy notes
 
