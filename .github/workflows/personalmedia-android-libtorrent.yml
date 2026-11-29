@@ -4,25 +4,29 @@ on:
   workflow_dispatch:
     inputs:
       targets:
-        description: "Build ARM64 first, or all four Android ABIs"
-        type: choice
+        description: "Choose ARM64 first; all four after ARM64 works"
         required: true
         default: arm64-only
+        type: choice
         options:
           - arm64-only
           - all-four
       vcpkg_revision:
-        description: "vcpkg revision (master or a specific commit SHA)"
-        type: string
+        description: "vcpkg revision (pinned commit by default; override for manual experiments)"
         required: true
-        default: master
+        default: 177e8175121536d414f405ed8b3099b325a42638
+        type: string
 
 permissions:
   contents: read
 
+concurrency:
+  group: personalmedia-torrent-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   dependencies:
-    name: Android ${{ matrix.abi }} (API 26)
+    name: ${{ matrix.abi }} - NDK 27 / API 26
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     strategy:
@@ -31,18 +35,68 @@ jobs:
       matrix:
         abi: ${{ fromJSON(inputs.targets == 'all-four' && '["arm64-v8a","armeabi-v7a","x86","x86_64"]' || '["arm64-v8a"]') }}
     steps:
-      - name: Checkout private build repository
+      - name: Check out PersonalMedia build scripts (no credentials or signing keys)
         uses: actions/checkout@v4
 
-      - name: Linux build tools
+      - name: Linux host tools
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential autoconf automake libtool pkg-config ninja-build cmake zip unzip curl git python3 perl nasm
 
-      - name: Android SDK
+      - name: Prepare API-26 Android triplets (static libc++)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pm-triplets"
+          cat > "$RUNNER_TEMP/pm-triplets/pm-arm64-android.cmake" <<'TRIPLET'
+          # PersonalMedia STR-5B: Android native libraries target API 26 to match minSdk.
+          # Static dependencies are linked into libpersonalmedia.so; no Windows binaries.
+          set(VCPKG_TARGET_ARCHITECTURE arm64)
+          set(VCPKG_CRT_LINKAGE static)
+          set(VCPKG_LIBRARY_LINKAGE static)
+          set(VCPKG_CMAKE_SYSTEM_NAME Android)
+          set(VCPKG_CMAKE_SYSTEM_VERSION 26)
+          set(VCPKG_MAKE_BUILD_TRIPLET "--host=aarch64-linux-android")
+          set(VCPKG_CMAKE_CONFIGURE_OPTIONS -DANDROID_ABI=arm64-v8a)
+          TRIPLET
+          cat > "$RUNNER_TEMP/pm-triplets/pm-arm-neon-android.cmake" <<'TRIPLET'
+          # PersonalMedia STR-5B: Android native libraries target API 26 to match minSdk.
+          # Static dependencies are linked into libpersonalmedia.so; no Windows binaries.
+          set(VCPKG_TARGET_ARCHITECTURE arm)
+          set(VCPKG_CRT_LINKAGE static)
+          set(VCPKG_LIBRARY_LINKAGE static)
+          set(VCPKG_CMAKE_SYSTEM_NAME Android)
+          set(VCPKG_CMAKE_SYSTEM_VERSION 26)
+          set(VCPKG_MAKE_BUILD_TRIPLET "--host=armv7a-linux-androideabi")
+          set(VCPKG_CMAKE_CONFIGURE_OPTIONS -DANDROID_ABI=armeabi-v7a -DANDROID_ARM_NEON=ON)
+          TRIPLET
+          cat > "$RUNNER_TEMP/pm-triplets/pm-x86-android.cmake" <<'TRIPLET'
+          # PersonalMedia STR-5B: Android native libraries target API 26 to match minSdk.
+          # Static dependencies are linked into libpersonalmedia.so; no Windows binaries.
+          set(VCPKG_TARGET_ARCHITECTURE x86)
+          set(VCPKG_CRT_LINKAGE static)
+          set(VCPKG_LIBRARY_LINKAGE static)
+          set(VCPKG_CMAKE_SYSTEM_NAME Android)
+          set(VCPKG_CMAKE_SYSTEM_VERSION 26)
+          set(VCPKG_MAKE_BUILD_TRIPLET "--host=i686-linux-android")
+          set(VCPKG_CMAKE_CONFIGURE_OPTIONS -DANDROID_ABI=x86)
+          TRIPLET
+          cat > "$RUNNER_TEMP/pm-triplets/pm-x64-android.cmake" <<'TRIPLET'
+          # PersonalMedia STR-5B: Android native libraries target API 26 to match minSdk.
+          # Static dependencies are linked into libpersonalmedia.so; no Windows binaries.
+          set(VCPKG_TARGET_ARCHITECTURE x64)
+          set(VCPKG_CRT_LINKAGE static)
+          set(VCPKG_LIBRARY_LINKAGE static)
+          set(VCPKG_CMAKE_SYSTEM_NAME Android)
+          set(VCPKG_CMAKE_SYSTEM_VERSION 26)
+          set(VCPKG_MAKE_BUILD_TRIPLET "--host=x86_64-linux-android")
+          set(VCPKG_CMAKE_CONFIGURE_OPTIONS -DANDROID_ABI=x86_64)
+          TRIPLET
+
+      - name: Prepare Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Android NDK 27
+      - name: Install matching Android NDK
         shell: bash
         run: |
           set -euo pipefail
@@ -53,20 +107,20 @@ jobs:
           echo "ANDROID_NDK_ROOT=$NDK" >> "$GITHUB_ENV"
           "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" --version | head -2
 
-      - name: Bootstrap vcpkg
+      - name: Bootstrap Linux vcpkg
         shell: bash
         env:
-          VCPKG_REF: ${{ inputs.vcpkg_revision }}
+          VCPKG_REVISION: ${{ inputs.vcpkg_revision }}
         run: |
           set -euo pipefail
           git clone --quiet https://github.com/microsoft/vcpkg.git "$RUNNER_TEMP/vcpkg"
-          git -C "$RUNNER_TEMP/vcpkg" checkout --quiet "$VCPKG_REF"
+          git -C "$RUNNER_TEMP/vcpkg" checkout --quiet "$VCPKG_REVISION"
           git -C "$RUNNER_TEMP/vcpkg" rev-parse HEAD | tee "$RUNNER_TEMP/vcpkg-commit.txt"
           "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
           echo "VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
           echo "VCPKG_DISABLE_METRICS=1" >> "$GITHUB_ENV"
 
-      - name: Build real libtorrent, Boost, OpenSSL for Android
+      - name: Build real Android libtorrent + Boost + OpenSSL
         shell: bash
         env:
           ABI: ${{ matrix.abi }}
@@ -74,74 +128,128 @@ jobs:
         run: |
           set -euo pipefail
           case "$ABI" in
-            arm64-v8a) triplet=pm-arm64-android; arch=arm64; host=aarch64-linux-android ;;
-            armeabi-v7a) triplet=pm-arm-neon-android; arch=arm; host=armv7a-linux-androideabi ;;
-            x86) triplet=pm-x86-android; arch=x86; host=i686-linux-android ;;
-            x86_64) triplet=pm-x64-android; arch=x64; host=x86_64-linux-android ;;
-            *) exit 2 ;;
+            arm64-v8a) triplet=pm-arm64-android ;;
+            armeabi-v7a) triplet=pm-arm-neon-android ;;
+            x86) triplet=pm-x86-android ;;
+            x86_64) triplet=pm-x64-android ;;
+            *) echo "Unsupported ABI: $ABI" >&2; exit 2 ;;
           esac
-          mkdir -p "$RUNNER_TEMP/pm-triplets"
-          cat > "$RUNNER_TEMP/pm-triplets/$triplet.cmake" <<TRIPLET
-          set(VCPKG_TARGET_ARCHITECTURE $arch)
-          set(VCPKG_CRT_LINKAGE static)
-          set(VCPKG_LIBRARY_LINKAGE static)
-          set(VCPKG_CMAKE_SYSTEM_NAME Android)
-          set(VCPKG_CMAKE_SYSTEM_VERSION 26)
-          set(VCPKG_MAKE_BUILD_TRIPLET "--host=$host")
-          set(VCPKG_CMAKE_CONFIGURE_OPTIONS -DANDROID_ABI=$ABI)
-          TRIPLET
-          if [ "$ABI" = "armeabi-v7a" ]; then
-            echo 'set(VCPKG_CMAKE_CONFIGURE_OPTIONS -DANDROID_ABI=armeabi-v7a -DANDROID_ARM_NEON=ON)' >> "$RUNNER_TEMP/pm-triplets/$triplet.cmake"
-          fi
-          echo "Build $ABI / $triplet / Android API 26 / c++_static"
-          "$VCPKG_ROOT/vcpkg" install "libtorrent[core]:$triplet" "--overlay-triplets=$RUNNER_TEMP/pm-triplets" --disable-metrics
-          export ABI TRIPLET="$triplet" PREFIX="$VCPKG_ROOT/installed/$triplet" OUT="$GITHUB_WORKSPACE/dist"
-          export VCPKG_SHA="$(cat "$RUNNER_TEMP/vcpkg-commit.txt")"
-          python3 - <<'PYTHON'
-          import hashlib, json, os, sys, zipfile
+          echo "Building libtorrent[core]:$triplet for Android API 26 and c++_static"
+          "$VCPKG_ROOT/vcpkg" install "libtorrent[core]:$triplet" \
+            "--overlay-triplets=$RUNNER_TEMP/pm-triplets" --disable-metrics
+          cat > "$RUNNER_TEMP/STR5C-Package-Dependencies.py" <<'PYTHON'
+          #!/usr/bin/env python3
+          """Package real vcpkg Android ABI dependencies for trusted Windows import.
+          Not a compiler or source of fake libraries. Fail if upstream build is missing.
+          """
+          import argparse
+          import hashlib
+          import json
           from pathlib import Path
-          prefix=Path(os.environ['PREFIX'])
-          abi=os.environ['ABI']
-          triplet=os.environ['TRIPLET']
-          files=[
-              prefix/'include/libtorrent/session.hpp',
-              prefix/'lib/libssl.a',
-              prefix/'lib/libcrypto.a',
-          ]
-          torrent=list((prefix/'lib').glob('*torrent*.a'))
-          configs=[p for p in (prefix/'share').rglob('*') if p.is_file() and p.name.lower()=='libtorrentrasterbarconfig.cmake']
-          if not torrent or not configs or any(not f.is_file() for f in files):
-              sys.exit('Not a complete libtorrent/OpenSSL Android package')
-          for file in torrent+files[1:]:
-              if file.open('rb').read(8) not in (b'!<arch>\n',b'!<thin>\n'):
-                  sys.exit('Invalid real static library: '+str(file))
-          metadata={'artifact_schema':1,'project':'PersonalMedia-STR5C','abi':abi,
-                    'triplet':triplet,'android_api':26,'android_ndk':'27.0.12077973',
-                    'cxx_stl':'c++_static','dependency_source':'microsoft/vcpkg',
-                    'vcpkg_commit':os.environ['VCPKG_SHA']}
-          out=Path(os.environ['OUT'])
-          out.mkdir(exist_ok=True)
-          filename=f'pm-libtorrent-{abi}.zip'
-          target=out/filename
-          with zipfile.ZipFile(target,'w',zipfile.ZIP_DEFLATED,compresslevel=6,allowZip64=True) as z:
-              z.writestr(f'{triplet}/PM_STR5C_BUILD_INFO.json',json.dumps(metadata,indent=2))
-              for file in sorted(prefix.rglob('*')):
-                  if file.is_file() and file.name!='PM_STR5C_BUILD_INFO.json':
-                      if file.is_symlink() and prefix not in file.resolve().parents:
-                          sys.exit('External symlink refused: '+str(file))
-                      z.write(file,f'{triplet}/{file.relative_to(prefix).as_posix()}')
-          digest=hashlib.sha256(target.read_bytes()).hexdigest()
-          (out/(filename+'.sha256')).write_text(f'{digest}  {filename}\n')
-          print('Artifact:',target,'SHA256:',digest)
+          import re
+          import sys
+          import zipfile
+          
+          ABI_TO_TRIPLET = {
+              'arm64-v8a': 'pm-arm64-android',
+              'armeabi-v7a': 'pm-arm-neon-android',
+              'x86': 'pm-x86-android',
+              'x86_64': 'pm-x64-android',
+          }
+          
+          
+          def validate_prefix(prefix: Path) -> dict:
+              required = [prefix / 'include' / 'libtorrent' / 'session.hpp',
+                          prefix / 'lib' / 'libssl.a', prefix / 'lib' / 'libcrypto.a']
+              torrent = sorted((prefix / 'lib').glob('*torrent*.a'))
+              configs = [x for x in (prefix / 'share').rglob('*')
+                         if x.is_file() and x.name.lower() == 'libtorrentrasterbarconfig.cmake'] if (prefix / 'share').exists() else []
+              if not torrent or not configs or any(not p.is_file() for p in required):
+                  raise ValueError('Missing libtorrent header, static .a archives or CMake package config')
+              for library in [*torrent, prefix / 'lib' / 'libssl.a', prefix / 'lib' / 'libcrypto.a']:
+                  if library.open('rb').read(8) not in (b'!<arch>\n', b'!<thin>\n'):
+                      raise ValueError(f'{library.name}: not a real static archive')
+              return {'torrent_libraries': [x.name for x in torrent],
+                      'cmake_configs': [str(x.relative_to(prefix)).replace('\\', '/') for x in configs]}
+          
+          
+          def package(args):
+              prefix = Path(args.prefix).resolve(strict=True)
+              if ABI_TO_TRIPLET.get(args.abi) != args.triplet or prefix.name != args.triplet:
+                  raise ValueError('ABI/triplet/prefix mismatch')
+              if args.api != 26 or args.ndk != '27.0.12077973':
+                  raise ValueError('This workflow is pinned to API 26 and NDK 27.0.12077973')
+              validation = validate_prefix(prefix)
+              manifest = {
+                  'artifact_schema': 1, 'project': 'PersonalMedia-STR5C',
+                  'abi': args.abi, 'triplet': args.triplet, 'android_api': args.api,
+                  'android_ndk': args.ndk, 'cxx_stl': 'c++_static',
+                  'dependency_source': 'microsoft/vcpkg', 'vcpkg_commit': args.vcpkg_commit,
+                  **validation,
+              }
+              dest = Path(args.out_dir).resolve()
+              dest.mkdir(parents=True, exist_ok=True)
+              filename = f'pm-libtorrent-{args.abi}.zip'
+              output = dest / filename
+              # Include debug as well as release archives: CMake Debug imports may require it.
+              # Keep entire vcpkg package prefix (including share/ configs and licenses).
+              with zipfile.ZipFile(output, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as z:
+                  z.writestr(f'{args.triplet}/PM_STR5C_BUILD_INFO.json', json.dumps(manifest, indent=2, sort_keys=True) + '\n')
+                  count = 0
+                  for path in sorted(prefix.rglob('*')):
+                      if not path.is_file():
+                          continue
+                      relative = path.relative_to(prefix)
+                      # Prevent accidental packaging of host-specific absolute symlink targets.
+                      if path.is_symlink():
+                          target = path.resolve(strict=True)
+                          if prefix != target and prefix not in target.parents:
+                              raise ValueError(f'External symlink in package: {relative}')
+                      if relative.name == 'PM_STR5C_BUILD_INFO.json':
+                          continue
+                      z.write(path, f'{args.triplet}/{relative.as_posix()}')
+                      count += 1
+              if count < 10:
+                  raise ValueError('vcpkg package unexpectedly small')
+              digest = hashlib.sha256(output.read_bytes()).hexdigest()
+              (dest / (filename + '.sha256')).write_text(f'{digest}  {filename}\n', encoding='ascii')
+              print(f'Created {output} ({output.stat().st_size:,} bytes, {count} files)')
+              print(f'SHA256 {digest}')
+              print(json.dumps(manifest, sort_keys=True))
+          
+          
+          def main():
+              p = argparse.ArgumentParser()
+              p.add_argument('--prefix', required=True)
+              p.add_argument('--abi', required=True, choices=list(ABI_TO_TRIPLET))
+              p.add_argument('--triplet', required=True)
+              p.add_argument('--ndk', required=True)
+              p.add_argument('--api', required=True, type=int)
+              p.add_argument('--vcpkg-commit', required=True)
+              p.add_argument('--out-dir', required=True)
+              try:
+                  package(p.parse_args())
+              except (OSError, ValueError, zipfile.BadZipFile) as e:
+                  print(f'STR-5C packaging refused: {e}', file=sys.stderr)
+                  sys.exit(1)
+          
+          if __name__ == '__main__':
+              main()
           PYTHON
+          python3 "$RUNNER_TEMP/STR5C-Package-Dependencies.py" \
+            --prefix "$VCPKG_ROOT/installed/$triplet" \
+            --triplet "$triplet" --abi "$ABI" \
+            --ndk 27.0.12077973 --api 26 \
+            --vcpkg-commit "$(cat "$RUNNER_TEMP/vcpkg-commit.txt")" \
+            --out-dir "$GITHUB_WORKSPACE/dist"
 
-      - name: Publish dependency ZIP with SHA-256
+      - name: Upload ABI-specific dependency archive
         uses: actions/upload-artifact@v4
         with:
           name: PersonalMedia-libtorrent-${{ matrix.abi }}
           path: |
             dist/pm-libtorrent-${{ matrix.abi }}.zip
             dist/pm-libtorrent-${{ matrix.abi }}.zip.sha256
-          if-no-files-found: error
           retention-days: 14
+          if-no-files-found: error
           compression-level: 0
