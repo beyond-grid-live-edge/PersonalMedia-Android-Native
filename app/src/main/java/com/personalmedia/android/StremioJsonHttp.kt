@@ -20,6 +20,11 @@ internal object StremioJsonHttp {
         }
         require(current.scheme?.lowercase() in listOf("https", "http") &&
             !current.host.isNullOrBlank() && current.rawUserInfo == null) { "Unsupported provider address" }
+        // Account requests contain Stremio email/password or bearer auth keys.
+        // Never transmit a JSON POST to an unencrypted HTTP endpoint.
+        require(bodyJson == null || current.scheme.equals("https", ignoreCase = true)) {
+            "Account requests require HTTPS"
+        }
 
         var hops = 0
         while (true) {
