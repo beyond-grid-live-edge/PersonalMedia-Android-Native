@@ -18,14 +18,14 @@ public final class GradleWrapperMain {
         try (InputStream in = Files.newInputStream(propsFile)) { properties.load(in); }
         String url = Objects.requireNonNull(properties.getProperty("distributionUrl"));
         String expected = Objects.requireNonNull(properties.getProperty("distributionSha256Sum"));
-        if (!url.equals("https://services.gradle.org/distributions/gradle-8.9-bin.zip") ||
-            !expected.equals("d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab"))
+        if (!url.equals("https://services.gradle.org/distributions/gradle-8.11.1-bin.zip") ||
+            !expected.equals("f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6"))
             throw new SecurityException("Unexpected Gradle binary URL or checksum");
-        Path home = Paths.get(System.getProperty("user.home"), ".gradle", "wrapper", "dists", "pm-gradle-8.9");
-        Path executable = home.resolve("gradle-8.9/bin/gradle");
+        Path home = Paths.get(System.getProperty("user.home"), ".gradle", "wrapper", "dists", "pm-gradle-8.11.1");
+        Path executable = home.resolve("gradle-8.11.1/bin/gradle");
         if (!Files.isRegularFile(executable)) {
             Files.createDirectories(home);
-            Path zip = home.resolve("gradle-8.9-bin.zip");
+            Path zip = home.resolve("gradle-8.11.1-bin.zip");
             if (!Files.exists(zip)) {
                 URLConnection conn = URI.create(url).toURL().openConnection();
                 conn.setConnectTimeout(20000); conn.setReadTimeout(120000);
