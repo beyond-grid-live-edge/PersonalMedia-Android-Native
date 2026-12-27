@@ -115,6 +115,8 @@ fun StremioMpvPlayerScreen(
     var audioMenuOpen by remember { mutableStateOf(false) }
     var subtitleMenuOpen by remember { mutableStateOf(false) }
     var paused by remember { mutableStateOf(false) }
+    var pauseRequestPending by remember { mutableStateOf(false) }
+    var pauseRevision by remember { mutableLongStateOf(0L) }
     var positionMs by remember { mutableLongStateOf(resumeMs) }
     var lastKnownMs by remember { mutableLongStateOf(resumeMs) }
     var durationMs by remember { mutableLongStateOf(0L) }
@@ -143,6 +145,36 @@ fun StremioMpvPlayerScreen(
     }
     val headerText = remember(playbackUrl, effectiveHeaders) {
         runCatching { StremioPlaybackPolicy.serializeHeaders(effectiveHeaders) }.getOrNull()
+    }
+
+    // Capture the desired value on the UI thread, not when the worker runs.
+    // Ignore stale status samples and never toggle the native engine using a
+    // mutable Compose value read later on the serial worker.
+    fun requestStremioPause(requested: Boolean) {
+        if (!started || pauseRequestPending || !NativeBridge.loaded ||
+            surface?.isValid != true) return
+        val requestEpoch = epoch.get()
+        pauseRequestPending = true
+        pauseRevision++
+        serial.execute {
+            val accepted = epoch.get() == requestEpoch && runCatching {
+                NativeBridge.mpvPauseStremio(requested)
+            }.getOrDefault(false)
+            scope.launch {
+                if (epoch.get() == requestEpoch) {
+                    pauseRevision++
+                    if (accepted) {
+                        paused = requested
+                    } else {
+                        android.widget.Toast.makeText(context,
+                            if (requested) "Unable to pause. Please try again."
+                            else "Unable to resume. Please try again.",
+                            android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    pauseRequestPending = false
+                }
+            }
+        }
     }
 
     fun close() {
@@ -189,6 +221,8 @@ fun StremioMpvPlayerScreen(
     }
     LaunchedEffect(surface, playbackUrl, generation, softwareDecoder, compatibilityAgent, useAndroidBridge) {
         val token = epoch.incrementAndGet()
+        pauseRequestPending = false
+        pauseRevision++
         val current = surface
         if (current == null || !current.isValid) {
             serial.execute {
@@ -264,9 +298,12 @@ fun StremioMpvPlayerScreen(
             delay(1250)
             if (!started || !NativeBridge.loaded) continue
             elapsedMs = (android.os.SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0)
+            val statusEpoch = epoch.get()
+            val statusPauseRevision = pauseRevision
             val status = withContext(Dispatchers.IO) {
                 runCatching { JSONObject(NativeBridge.mpvStatusStremio()) }.getOrNull()
             } ?: continue
+            if (epoch.get() != statusEpoch) continue
             if (!status.optBoolean("active")) {
                 mediaPhase = "failed"
                 mediaFailureCode = -15
@@ -285,7 +322,9 @@ fun StremioMpvPlayerScreen(
                 currentOnProgress(currentPosition)
             }
             durationMs = status.optLong("durationMs", 0).coerceAtLeast(0)
-            paused = status.optBoolean("paused")
+            if (!pauseRequestPending && statusPauseRevision == pauseRevision) {
+                paused = status.optBoolean("paused", paused)
+            }
             // Count an unbuffered *ready* video with no frame continuously.
             // Time spent finding peers or retrieving pieces does not count.
             if (mediaPhase == "ready" && mediaVideoTracks > 0 && mediaWidth <= 0 &&
@@ -588,8 +627,7 @@ fun StremioMpvPlayerScreen(
                         serial.execute { NativeBridge.mpvSeekStremio((positionMs - 10000).coerceAtLeast(0)) }
                     }, enabled = started && seekable) { Text("↶ 10", color = Color.White, fontSize = 16.sp) }
                     TextButton(onClick = {
-                        serial.execute { NativeBridge.mpvPauseStremio(!paused) }
-                        paused = !paused
+                        requestStremioPause(!paused)
                     }, enabled = started) {
                         Text(if (paused) "▶" else "Ⅱ", color = phoneBlue, fontSize = 28.sp)
                     }
@@ -602,8 +640,7 @@ fun StremioMpvPlayerScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (!phoneCompact) {
                     TextButton(onClick = {
-                        serial.execute { NativeBridge.mpvPauseStremio(!paused) }
-                        paused = !paused
+                        requestStremioPause(!paused)
                     }, enabled = started) { Text(if (paused) "▶ Play" else "Ⅱ Pause", fontSize = 12.sp) }
                     TextButton(onClick = {
                         serial.execute { NativeBridge.mpvSeekStremio((positionMs - 10000).coerceAtLeast(0)) }
