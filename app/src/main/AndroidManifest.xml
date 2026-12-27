@@ -9,7 +9,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Optional features keep the same APK installable on phones, tablets and TVs. -->
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.software.leanback" android:required="false" />
     <application android:allowBackup="false" android:label="PersonalMedia" android:icon="@drawable/pm_mark"
+        android:banner="@drawable/pm_tv_banner"
         android:usesCleartextTraffic="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <service android:name=".T405GuardianService" android:exported="false" android:foregroundServiceType="connectedDevice" />
         <service android:name=".DownloadQueueService" android:exported="false"
@@ -19,6 +23,10 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
     </application>

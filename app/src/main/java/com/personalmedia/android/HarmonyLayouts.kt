@@ -31,22 +31,30 @@ private val posterShade = Brush.verticalGradient(listOf(Color.Transparent, Color
 
 @Composable
 internal fun PmPill(text: String, selected: Boolean, onClick: () -> Unit) {
+    val tvUi = LocalPmTvMode.current
     Box(Modifier.clip(RoundedCornerShape(22.dp))
         .background(if (selected) Color(0xFF353541) else Color.Transparent)
-        .clickable(onClick = onClick).padding(horizontal = 15.dp, vertical = 11.dp)) {
+        .pmTvFocus(RoundedCornerShape(22.dp))
+        .clickable(onClick = onClick)
+        .padding(horizontal = if (tvUi) 20.dp else 15.dp,
+            vertical = if (tvUi) 15.dp else 11.dp)) {
         Text(text, color = if (selected) Color.White else Color(0xFFE1E1E9),
-            fontSize = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+            fontSize = if (tvUi) 17.sp else 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
     }
 }
 
 @Composable
 internal fun PmRoundButton(text: String, primary: Boolean = false, onClick: () -> Unit) {
+    val tvUi = LocalPmTvMode.current
     Box(Modifier.clip(RoundedCornerShape(24.dp))
         .background(if (primary) Color(0xFFF3F0F5) else Color(0xFF4A4B62))
-        .clickable(onClick = onClick).height(39.dp).padding(horizontal = 17.dp),
+        .pmTvFocus(RoundedCornerShape(24.dp))
+        .clickable(onClick = onClick).height(if (tvUi) 52.dp else 39.dp)
+        .padding(horizontal = if (tvUi) 22.dp else 17.dp),
         contentAlignment = Alignment.Center) {
         Text(text, color = if (primary) Color(0xFF161823) else Color.White,
-            fontWeight = FontWeight.Medium, fontSize = 12.sp, maxLines = 1)
+            fontWeight = FontWeight.Medium, fontSize = if (tvUi) 16.sp else 12.sp, maxLines = 1)
     }
 }
 

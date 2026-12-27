@@ -64,7 +64,8 @@ fun PlayerScreen(uri: String, subtitleTracks: List<StremioSubtitle> = emptyList(
     onProgress: (Long) -> Unit = {}, onClose: () -> Unit) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
-    val phoneUi = configuration.smallestScreenWidthDp < 600
+    val tvUi = LocalPmTvMode.current
+    val phoneUi = !tvUi && configuration.smallestScreenWidthDp < 600
     val phoneLandscape = phoneUi && configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val activity = context as? Activity
     val memoryStore = remember(context) { MediaTrackMemoryStore(context.applicationContext) }
@@ -506,6 +507,11 @@ fun PlayerScreen(uri: String, subtitleTracks: List<StremioSubtitle> = emptyList(
             PlayerView(it).apply {
                 this.player = player
                 useController = true
+                if (tvUi) {
+                    isFocusable = true
+                    isFocusableInTouchMode = true
+                    requestFocus()
+                }
                 layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT)
             }

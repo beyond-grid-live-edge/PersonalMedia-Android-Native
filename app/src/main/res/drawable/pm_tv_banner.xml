@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Placeholder PersonalMedia TV launcher artwork for M05g device testing. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp" android:height="180dp"
+    android:viewportWidth="320" android:viewportHeight="180">
+    <path android:fillColor="#0A162A" android:pathData="M0,0 L320,0 L320,180 L0,180 Z" />
+    <path android:fillColor="#102C59" android:pathData="M0,125 L320,22 L320,180 L0,180 Z" />
+    <path android:fillColor="#2366C3" android:pathData="M20,42 L92,42 L92,116 L20,116 Z" />
+    <path android:fillColor="#3DDBED" android:pathData="M36,56 L76,79 L36,102 Z" />
+    <path android:fillColor="#79BAFF" android:pathData="M116,60 L296,60 L296,73 L116,73 Z" />
+    <path android:fillColor="#E9F2FF" android:pathData="M116,82 L266,82 L266,94 L116,94 Z" />
+    <path android:fillColor="#9AAFC9" android:pathData="M116,104 L214,104 L214,111 L116,111 Z" />
+</vector>

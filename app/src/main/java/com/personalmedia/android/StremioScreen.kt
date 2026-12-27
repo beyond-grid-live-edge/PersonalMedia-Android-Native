@@ -51,13 +51,16 @@ private fun StremioCatalog.memoryKey(genre: String = ""): String =
 
 @Composable
 private fun StAction(label: String, primary: Boolean = false, enabled: Boolean = true, action: () -> Unit) {
+    val tvUi = LocalPmTvMode.current
     Box(Modifier.clip(RoundedCornerShape(9.dp))
         .background(if (primary) Color(0xFF277FF5) else Color(0xFF25354B))
+        .pmTvFocus(RoundedCornerShape(9.dp))
         .clickable(enabled = enabled, onClick = action)
-        .heightIn(min = 38.dp).padding(horizontal = 13.dp, vertical = 9.dp),
+        .heightIn(min = if (tvUi) 52.dp else 38.dp)
+        .padding(horizontal = if (tvUi) 19.dp else 13.dp, vertical = if (tvUi) 13.dp else 9.dp),
         contentAlignment = Alignment.Center) {
         Text(label, color = if (enabled) Color.White else stMuted, fontWeight = FontWeight.SemiBold,
-            fontSize = 12.sp, maxLines = 1)
+            fontSize = if (tvUi) 16.sp else 12.sp, maxLines = 1)
     }
 }
 
@@ -75,13 +78,16 @@ private fun StBackground(image: String, modifier: Modifier = Modifier,
 
 @Composable
 private fun StCinemaTile(item: StremioMeta, open: (StremioMeta) -> Unit) {
+    val tvUi = LocalPmTvMode.current
     Box(Modifier.width(215.dp).height(142.dp).clip(RoundedCornerShape(13.dp))
         .border(1.dp, Color(0xFF283C59), RoundedCornerShape(13.dp))
+        .pmTvFocus(RoundedCornerShape(13.dp))
         .clickable { open(item) }) {
         StBackground(item.background.ifEmpty { item.poster }, Modifier.fillMaxSize(), Color(0x76040C18))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xDD040C18)))))
         Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
-            Text(item.name, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color.White,
+            Text(item.name, fontWeight = FontWeight.Bold,
+                fontSize = if (tvUi) 17.sp else 14.sp, color = Color.White,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text((if (item.type == "series") "SERIES" else "MOVIE") +
                 (if (item.year.isNotBlank()) "  ·  ${item.year}" else ""),
@@ -98,7 +104,7 @@ private fun StCinemaRail(title: String, titles: List<StremioMeta>, goTo: () -> U
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF1F6FF), modifier = Modifier.weight(1f))
             if (showViewAll) Text("View all  ›", color = Color(0xFF6DB2FF), fontSize = 12.sp,
-                modifier = Modifier.clickable(onClick = goTo))
+                modifier = Modifier.pmTvFocus().clickable(onClick = goTo).padding(9.dp))
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(13.dp)) {
             items(titles.take(60), key = { "${it.type}:${it.id}" }) { item -> StCinemaTile(item, open) }
@@ -134,6 +140,7 @@ private fun StCinemaHero(item: StremioMeta, open: (StremioMeta) -> Unit) {
 private fun StContinueCard(entry: StremioWatchEntry, open: () -> Unit) {
     Column(Modifier.width(225.dp).clip(RoundedCornerShape(12.dp))
         .background(Color(0xFF111C2B)).border(1.dp, Color(0xFF283B52), RoundedCornerShape(12.dp))
+        .pmTvFocus(RoundedCornerShape(12.dp))
         .clickable(onClick = open)) {
         Box(Modifier.fillMaxWidth().height(110.dp)) {
             StBackground(entry.background.ifBlank { entry.poster }, Modifier.fillMaxSize())
@@ -153,9 +160,10 @@ private fun StContinueCard(entry: StremioWatchEntry, open: () -> Unit) {
 @Composable
 private fun StBrowsePoster(item: StremioMeta, modifier: Modifier = Modifier,
     open: (StremioMeta) -> Unit) {
-    val phoneUi = LocalConfiguration.current.smallestScreenWidthDp < 600
+    val phoneUi = !LocalPmTvMode.current && LocalConfiguration.current.smallestScreenWidthDp < 600
     Column(modifier.clip(RoundedCornerShape(12.dp))
         .background(Color(0xFF111E30)).border(1.dp, Color(0xFF283C59), RoundedCornerShape(12.dp))
+        .pmTvFocus(RoundedCornerShape(12.dp))
         .clickable { open(item) }) {
         Box(Modifier.fillMaxWidth().height(if (phoneUi) 221.dp else 190.dp)) {
             StBackground(item.poster.ifBlank { item.background }, Modifier.fillMaxSize(), Color(0x4807101D))
@@ -199,6 +207,7 @@ private fun StEpisodeRow(video: StremioVideo, selected: Boolean, watched: Boolea
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp))
         .background(if (selected) Color(0xFF183A62) else stPanel)
         .border(1.dp, if (selected) Color(0xFF3774B5) else Color(0xFF243752), RoundedCornerShape(11.dp))
+        .pmTvFocus(RoundedCornerShape(11.dp))
         .clickable(onClick = select).padding(10.dp),
         horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(106.dp).height(67.dp).clip(RoundedCornerShape(8.dp))
@@ -239,7 +248,7 @@ fun StremioScreen(client: StremioClient, revision: Int, onRevision: () -> Unit,
     onWatch: (StremioMeta, String) -> Unit = { _, _ -> }) {
     val scope = rememberCoroutineScope()
     val appContext = LocalContext.current.applicationContext
-    val phoneUi = LocalConfiguration.current.smallestScreenWidthDp < 600
+    val phoneUi = !LocalPmTvMode.current && LocalConfiguration.current.smallestScreenWidthDp < 600
     val cachePath = appContext.cacheDir.absolutePath
     val watchStore = remember(client.email) { StremioWatchStore(appContext, client.email) }
     val watchedStore = remember(client.email) { StremioWatchedStore(appContext, client.email) }
@@ -888,7 +897,9 @@ fun StremioScreen(client: StremioClient, revision: Int, onRevision: () -> Unit,
             if (detail != null) {
                 val item = detail!!
                 Text("‹  Back to $section", color = stBlue, fontSize = 12.sp,
-                    modifier = Modifier.clickable { detail = null; sources = emptyList() })
+                    modifier = Modifier.pmTvFocus().clickable {
+                        detail = null; sources = emptyList()
+                    }.padding(if (LocalPmTvMode.current) 12.dp else 0.dp))
                 Box(Modifier.fillMaxWidth().height(305.dp).clip(RoundedCornerShape(15.dp))) {
                     StBackground(item.background.ifEmpty { item.poster }, Modifier.fillMaxSize())
                     Row(Modifier.align(Alignment.CenterStart).padding(23.dp),

@@ -14,6 +14,8 @@ class StremioWatchStore(context: Context, accountEmail: String) {
     // Account-specific namespace; signing into a different Stremio account does not mix watch history.
     private val accountKey = accountEmail.trim().lowercase().hashCode().toUInt().toString(16)
     private val prefs = context.getSharedPreferences("pm_stremio_watch_$accountKey", Context.MODE_PRIVATE)
+    /** Erases only this account's on-device Continue Watching entries. */
+    fun clear(): Boolean = prefs.edit().clear().commit()
     fun get(): List<StremioWatchEntry> = runCatching {
         val data = JSONArray(prefs.getString("watch", "[]"))
         (0 until data.length()).map { data.getJSONObject(it) }.map { row ->

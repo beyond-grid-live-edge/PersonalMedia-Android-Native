@@ -29,7 +29,7 @@ class StremioJsonHttpTest {
         }
     }
 
-    @Test fun rejectsRedirectedPostWithoutSendingBodyToNextEndpoint() {
+    @Test fun rejectsUnencryptedPostBeforeAnyCredentialsLeaveTheDevice() {
         LocalServer { path ->
             when (path) {
                 "/api/login" -> HttpReply(307, location = "/destination")
@@ -41,8 +41,8 @@ class StremioJsonHttpTest {
                 StremioJsonHttp.read("${server.url}/api/login", "{\"authKey\":\"private-token\"}")
             }.exceptionOrNull()
             assertNotNull(error)
-            assertEquals(listOf("/api/login"), server.requests.toList())
-            assertEquals(listOf("/api/login" to "{\"authKey\":\"private-token\"}"), server.postBodies.toList())
+            assertTrue(server.requests.isEmpty())
+            assertTrue(server.postBodies.isEmpty())
             assertFalse(error.toString().contains("private-token"))
         }
     }

@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
@@ -118,9 +119,13 @@ private fun PersonalMediaApp(chooseFiles: (String?, (List<Uri>) -> Unit) -> Unit
     loadBackup: ((Uri) -> Unit) -> Unit,
     saveDiagnostics: ((Uri) -> Unit) -> Unit) {
     val context = LocalContext.current
+    val tvReported = remember(context) { androidReportsTelevision(context) }
+    val tvModeStore = remember(context) { TvDisplayModeStore(context) }
+    var tvDisplayMode by remember { mutableStateOf(tvModeStore.read()) }
+    val tvUi = useTvDisplay(tvDisplayMode, tvReported)
     // Smallest width remains stable across portrait/landscape rotations.
     // Foldables and tablets at 600dp+ retain the original large-screen shell.
-    val phoneUi = LocalConfiguration.current.smallestScreenWidthDp < 600
+    val phoneUi = !tvUi && LocalConfiguration.current.smallestScreenWidthDp < 600
     var discoverTapSignal by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     // Keep the interface locale separate from media track and artwork metadata preferences.
@@ -481,9 +486,21 @@ private fun PersonalMediaApp(chooseFiles: (String?, (List<Uri>) -> Unit) -> Unit
         // The Stremio player captures the previous session's native cleanup callback.
         torrentPlayback = false
     }
-    CompositionLocalProvider(LocalPmUiLanguage provides uiLanguage) {
+    // Material controls become legible from a distance in TV mode only.
+    val displayTypography = if (tvUi) Typography(
+        bodySmall = androidx.compose.ui.text.TextStyle(fontSize = 16.sp, lineHeight = 22.sp),
+        bodyMedium = androidx.compose.ui.text.TextStyle(fontSize = 18.sp, lineHeight = 25.sp),
+        labelSmall = androidx.compose.ui.text.TextStyle(fontSize = 15.sp, lineHeight = 20.sp),
+        labelMedium = androidx.compose.ui.text.TextStyle(fontSize = 16.sp, lineHeight = 22.sp),
+        labelLarge = androidx.compose.ui.text.TextStyle(fontSize = 18.sp, lineHeight = 24.sp),
+        titleMedium = androidx.compose.ui.text.TextStyle(fontSize = 22.sp, lineHeight = 28.sp),
+        titleLarge = androidx.compose.ui.text.TextStyle(fontSize = 27.sp, lineHeight = 34.sp)
+    ) else Typography()
+    CompositionLocalProvider(LocalPmUiLanguage provides uiLanguage,
+        LocalPmTvMode provides tvUi) {
     MaterialTheme(colorScheme = darkColorScheme(primary = accent, background = bg,
-        surface = panel, onBackground = Color.White, onSurface = Color.White)) {
+        surface = panel, onBackground = Color.White, onSurface = Color.White),
+        typography = displayTypography) {
         if (playing.isNotEmpty() && stremioDirect != null) {
             val current = stremioDirect!!
             val watch = playingStremio
@@ -536,7 +553,10 @@ private fun PersonalMediaApp(chooseFiles: (String?, (List<Uri>) -> Unit) -> Unit
         } else {
             Column(Modifier.fillMaxSize().background(if (phoneUi) phoneNavy else bg).safeDrawingPadding()) {
                 if (!liveFullscreen) {
-                    if (phoneUi) PhoneHeader(onSearch = { searchOpen = !searchOpen })
+                    if (tvUi) TvHeader(tab,
+                        onNavigate = { navigateTab(it); searchOpen = false },
+                        onSearch = { searchOpen = !searchOpen })
+                    else if (phoneUi) PhoneHeader(onSearch = { searchOpen = !searchOpen })
                     else HarmonyHeader(tab, onNavigate = { navigateTab(it); searchOpen = false },
                         onSearch = { searchOpen = !searchOpen }, onAdd = { navigateTab("Settings") })
                 }
@@ -602,6 +622,12 @@ private fun PersonalMediaApp(chooseFiles: (String?, (List<Uri>) -> Unit) -> Unit
                             uiLanguage = uiLanguage,
                             onUiLanguageChange = { selected ->
                                 if (uiLanguageStore.save(selected)) uiLanguage = selected
+                            },
+                            tvDisplayMode = tvDisplayMode,
+                            tvReported = tvReported,
+                            onTvDisplayModeChange = { selected ->
+                                if (tvModeStore.save(selected)) tvDisplayMode = selected
+                                else message = "Could not save display mode"
                             },
                             backupStatus = backupStatus, backupBusy = backupBusy,
                             backupCandidate = backupCandidate, backupUndoAvailable = backupUndoAvailable,
@@ -673,7 +699,17 @@ private fun PersonalMediaApp(chooseFiles: (String?, (List<Uri>) -> Unit) -> Unit
                                 val (records, result) = local.undoRepair()
                                 localItems = records; folderNotice = result; message = result
                             })
-                        else -> if (phoneUi && tab == "Home") PhoneHomeScreen(localItems,
+                        else -> if (tvUi) TvMediaScreen(tab, localItems,
+                            onPlay = playLocal,
+                            onNavigate = { navigateTab(it); searchOpen = false },
+                            onFavourite = { item ->
+                                localItems = local.update(item.copy(favourite = !item.favourite))
+                            },
+                            onWatched = { item ->
+                                localItems = local.update(item.copy(watched = !item.watched))
+                            },
+                            onAddFolder = { navigateTab("Settings") })
+                        else if (phoneUi && tab == "Home") PhoneHomeScreen(localItems,
                             onPlay = playLocal, onNavigate = { navigateTab(it); searchOpen = false })
                         else HarmonyMediaScreen(tab, localItems,
                             onPlay = playLocal,
@@ -752,12 +788,15 @@ private fun HarmonyHeader(tab: String, onNavigate: (String) -> Unit,
 
 @Composable
 private fun SettingsBlock(eyebrow: String, title: String, content: @Composable ColumnScope.() -> Unit) {
-    val phoneUi = LocalConfiguration.current.smallestScreenWidthDp < 600
+    val tvUi = LocalPmTvMode.current
+    val phoneUi = !tvUi && LocalConfiguration.current.smallestScreenWidthDp < 600
     Column(Modifier.fillMaxWidth().background(if (phoneUi) phoneSurface else panel,
-        RoundedCornerShape(17.dp)).padding(if (phoneUi) 16.dp else 22.dp),
-        verticalArrangement = Arrangement.spacedBy(13.dp)) {
-        Text(eyebrow, color = Color(0xFFB4C5EC), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-        Text(title, style = MaterialTheme.typography.titleLarge,
+        RoundedCornerShape(17.dp)).padding(if (phoneUi) 16.dp else if (tvUi) 28.dp else 22.dp),
+        verticalArrangement = Arrangement.spacedBy(if (tvUi) 19.dp else 13.dp)) {
+        Text(eyebrow, color = Color(0xFFB4C5EC),
+            style = if (tvUi) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold)
+        Text(title, style = if (tvUi) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge,
             color = Color.White, fontWeight = FontWeight.Bold)
         content()
     }
@@ -765,11 +804,14 @@ private fun SettingsBlock(eyebrow: String, title: String, content: @Composable C
 
 @Composable
 private fun SettingsRow(label: String, result: String) {
-    val phoneUi = LocalConfiguration.current.smallestScreenWidthDp < 600
+    val tvUi = LocalPmTvMode.current
+    val phoneUi = !tvUi && LocalConfiguration.current.smallestScreenWidthDp < 600
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(label, color = muted, style = MaterialTheme.typography.bodySmall,
+        Text(label, color = muted,
+            style = if (tvUi) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodySmall,
             modifier = Modifier.weight(1f))
-        Text(result, color = Color.White, style = MaterialTheme.typography.bodySmall,
+        Text(result, color = Color.White,
+            style = if (tvUi) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodySmall,
             modifier = if (phoneUi) Modifier.weight(1f) else Modifier,
             textAlign = TextAlign.End)
     }
@@ -778,6 +820,8 @@ private fun SettingsRow(label: String, result: String) {
 @Composable
 private fun SettingsScreen(count: Int, loggedIn: Boolean,
     uiLanguage: String, onUiLanguageChange: (String) -> Unit,
+    tvDisplayMode: TvDisplayMode, tvReported: Boolean,
+    onTvDisplayModeChange: (TvDisplayMode) -> Unit,
     backupStatus: String, backupBusy: Boolean,
     backupCandidate: PersonalMediaBackupCandidate?, backupUndoAvailable: Boolean,
     onExportBackup: () -> Unit, onInspectBackup: () -> Unit,
@@ -805,8 +849,10 @@ private fun SettingsScreen(count: Int, loggedIn: Boolean,
     var catalogReport by remember { mutableStateOf("") }
     var confirmRepair by remember { mutableStateOf(false) }
     var confirmMissing by remember { mutableStateOf(false) }
+    var showPrivacyPolicy by remember { mutableStateOf(false) }
     var artworkLanguageDraft by remember { mutableStateOf(artworkPreferences.language) }
-    val phoneUi = LocalConfiguration.current.smallestScreenWidthDp < 600
+    val tvUi = LocalPmTvMode.current
+    val phoneUi = !tvUi && LocalConfiguration.current.smallestScreenWidthDp < 600
     Column(Modifier.fillMaxSize().background(if (phoneUi) phoneNavy else bg)
         .verticalScroll(rememberScrollState())
         .padding(horizontal = if (phoneUi) 14.dp else 24.dp,
@@ -814,6 +860,19 @@ private fun SettingsScreen(count: Int, loggedIn: Boolean,
         verticalArrangement = Arrangement.spacedBy(17.dp)) {
         PmEyebrow("PERSONALMEDIA")
         Text("Settings", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = Color.White)
+        SettingsBlock("DISPLAY", "Phone, tablet and TV layout") {
+            Text("Select the interface separately from playback. Automatic uses the Android TV device features; " +
+                "Always TV is useful on generic Android televisions.", color = muted,
+                style = if (tvUi) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodySmall)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                TvDisplayMode.entries.forEach { option ->
+                    PmRoundButton((if (tvDisplayMode == option) "✓ " else "") + option.label,
+                        primary = tvDisplayMode == option) { onTvDisplayModeChange(option) }
+                }
+            }
+            SettingsRow("Automatic TV detection", if (tvReported) "TV detected" else "Handheld / unspecified")
+        }
         SettingsBlock("NATIVE STATUS", "PersonalMedia media library") {
             SettingsRow("Runtime", "Android Jetpack Compose")
             SettingsRow("Native local files", "$count items")
@@ -824,6 +883,19 @@ private fun SettingsScreen(count: Int, loggedIn: Boolean,
             if (catalogReport.isNotEmpty()) Text(catalogReport, color = accent)
             Text("Folder scanning is permission-dependent. Optional metadata and artwork enrichment is managed separately below.",
                 color = muted, style = MaterialTheme.typography.bodySmall)
+        }
+        SettingsBlock("PRIVACY", "Your data and external services") {
+            Text("PersonalMedia does not require its own account. Your local media index stays on " +
+                "your device unless you choose to export a backup. Backups are unencrypted.",
+                color = muted, style = MaterialTheme.typography.bodySmall)
+            Text("Optional features contact other services: Stremio sign-in and add-ons, " +
+                "metadata providers, internet TV streams and torrent peers. Stremio's session key " +
+                "is stored with Android Keystore-backed encryption. Torrent peers can see your IP.",
+                color = muted, style = MaterialTheme.typography.bodySmall)
+            Text("Sign out or clear on-device Stremio data from Stremio → Settings. " +
+                "Deleting data held by Stremio or an add-on must be arranged with that provider.",
+                color = muted, style = MaterialTheme.typography.bodySmall)
+            PmRoundButton("Read privacy policy") { showPrivacyPolicy = true }
         }
         SettingsBlock("LIBRARY INTEGRITY", "Catalog repair & safe reconciliation") {
             SettingsRow("Exact duplicate file records", "$duplicateRecords")
@@ -1050,6 +1122,37 @@ private fun SettingsScreen(count: Int, loggedIn: Boolean,
                     Intent(Intent.ACTION_VIEW, Uri.parse("https://www.wikimedia.org"))) }
             }
         }
+        if (showPrivacyPolicy) AlertDialog(
+            onDismissRequest = { showPrivacyPolicy = false },
+            title = { Text("PersonalMedia Privacy Policy") },
+            text = {
+                Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("PersonalMedia runs your local media library on your device. " +
+                        "No PersonalMedia account is required. Selected media folder permissions, " +
+                        "titles, positions and playback preferences are stored on the device.")
+                    Text("Optional Stremio sign-in sends your Stremio credentials directly to " +
+                        "Stremio over HTTPS. Your password is not stored; the session key is " +
+                        "encrypted with Android Keystore-backed preferences. Local Stremio " +
+                        "watch history and catalogue caches remain until you clear them.")
+                    Text("Stremio add-ons, artwork services, live-TV providers and remote " +
+                        "streaming servers may receive searches, title identifiers and your IP. " +
+                        "Some user-installed add-ons use unencrypted HTTP. Optional torrent " +
+                        "peers and trackers can see your IP when you enable peer-to-peer mode.")
+                    Text("Exported PersonalMedia backups are unencrypted JSON. You choose " +
+                        "where to save them; a cloud document provider may handle their data. " +
+                        "Downloaded media stays in your chosen location until you delete it.")
+                    Text("Stremio → Settings offers Sign out and Clear on-device Stremio " +
+                        "data. These options do not delete a Stremio cloud account or remove " +
+                        "downloads. Other services control their own data; contact them for " +
+                        "remote data access or deletion. You can clear PersonalMedia's local " +
+                        "app storage through Android Settings.")
+                    Text("This app does not provide rights to third-party content. " +
+                        "PersonalMedia's public privacy-policy address and developer contact " +
+                        "will be provided in its Google Play listing.")
+                }
+            },
+            confirmButton = { TextButton(onClick = { showPrivacyPolicy = false }) { Text("Close") } })
         if (backupCandidate != null) AlertDialog(onDismissRequest = onCancelRestore,
             title = { Text("Restore PersonalMedia backup?") },
             text = { Text(backupCandidate.preview + "\n\n" +

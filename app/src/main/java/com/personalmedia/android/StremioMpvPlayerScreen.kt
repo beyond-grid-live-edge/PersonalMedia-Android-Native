@@ -7,8 +7,10 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -18,6 +20,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -73,9 +80,10 @@ fun StremioMpvPlayerScreen(
     afterStop: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val phoneUi = LocalConfiguration.current.smallestScreenWidthDp < 600
+    val tvUi = LocalPmTvMode.current
+    val phoneUi = !tvUi && LocalConfiguration.current.smallestScreenWidthDp < 600
     val phonePortrait = LocalConfiguration.current.let {
-        it.smallestScreenWidthDp < 600 && it.orientation == Configuration.ORIENTATION_PORTRAIT
+        !tvUi && it.smallestScreenWidthDp < 600 && it.orientation == Configuration.ORIENTATION_PORTRAIT
     }
     var phoneFullscreen by remember { mutableStateOf(false) }
     val phoneCompact = phonePortrait && !phoneFullscreen
@@ -487,10 +495,59 @@ fun StremioMpvPlayerScreen(
     val startupMessage = StremioStartupPolicy.playerMessage(mediaPhase,
         mediaBuffering, torrentPlayback, mediaVideoTracks, mediaWidth, paused,
         softwareDecoder, elapsedMs)
+    val tvPlayerFocus = remember { FocusRequester() }
+    LaunchedEffect(tvUi) { if (tvUi) tvPlayerFocus.requestFocus() }
+    val tvRemote = if (tvUi) Modifier.focusRequester(tvPlayerFocus)
+        .onPreviewKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown) false
+            else when (event.nativeKeyEvent.keyCode) {
+                AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                AndroidKeyEvent.KEYCODE_MEDIA_PLAY,
+                AndroidKeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                    if (started) {
+                        val nextPaused = when (event.nativeKeyEvent.keyCode) {
+                            AndroidKeyEvent.KEYCODE_MEDIA_PLAY -> false
+                            AndroidKeyEvent.KEYCODE_MEDIA_PAUSE -> true
+                            else -> !paused
+                        }
+                        requestStremioPause(nextPaused)
+                        controlsVisible = true
+                    }
+                    true
+                }
+                AndroidKeyEvent.KEYCODE_DPAD_CENTER -> {
+                    if (!controlsVisible) { controlsVisible = true; true } else false
+                }
+                AndroidKeyEvent.KEYCODE_DPAD_LEFT,
+                AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (controlsVisible || !seekable || !started) false
+                    else {
+                        val delta = if (event.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_DPAD_RIGHT)
+                            10_000L else -10_000L
+                        val target = (positionMs + delta).coerceAtLeast(0L)
+                            .let { if (durationMs > 0L) it.coerceAtMost(durationMs) else it }
+                        serial.execute { NativeBridge.mpvSeekStremio(target) }
+                        controlsVisible = true
+                        true
+                    }
+                }
+                AndroidKeyEvent.KEYCODE_MENU -> {
+                    controlsVisible = !controlsVisible
+                    true
+                }
+                AndroidKeyEvent.KEYCODE_CAPTIONS -> {
+                    controlsVisible = true
+                    subtitleMenuOpen = true
+                    audioMenuOpen = false
+                    true
+                }
+                else -> false
+            }
+        }.focusable() else Modifier
     // Full-screen video surface. Unlike the old Column+weighted SurfaceView,
     // controls OVERLAY the video without shrinking it to a narrow strip.
     // Audio/CC tracks use pop-up menus, not always-visible rows.
-    BoxWithConstraints(Modifier.fillMaxSize().background(if (phoneCompact)
+    BoxWithConstraints(Modifier.fillMaxSize().then(tvRemote).background(if (phoneCompact)
             Brush.verticalGradient(listOf(Color(0xFF0F1E35), phoneNavy))
         else Brush.verticalGradient(listOf(Color.Black, Color.Black)))) {
         val phoneVideoHeight = maxWidth * 9f / 16f

@@ -7,11 +7,13 @@ import android.content.Context
 import android.app.Activity
 import android.content.ContextWrapper
 import android.view.WindowManager
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.*
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -23,6 +25,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.IntOffset
@@ -79,10 +86,14 @@ private fun TvChip(label: String, active: Boolean = false) {
 
 @Composable
 private fun TvButton(label: String, enabled: Boolean = true, click: () -> Unit) {
+    val tvUi = LocalPmTvMode.current
     Box(Modifier.clip(RoundedCornerShape(18.dp)).background(Color(0xFF263548))
-        .clickable(enabled = enabled, onClick = click).height(36.dp).padding(horizontal = 14.dp),
+        .pmTvFocus(RoundedCornerShape(18.dp))
+        .clickable(enabled = enabled, onClick = click)
+        .height(if (tvUi) 52.dp else 36.dp).padding(horizontal = if (tvUi) 18.dp else 14.dp),
         contentAlignment = Alignment.Center) {
-        Text(label, color = if (enabled) tvText else tvMuted, fontSize = 12.sp, maxLines = 1)
+        Text(label, color = if (enabled) tvText else tvMuted,
+            fontSize = if (tvUi) 16.sp else 12.sp, maxLines = 1)
     }
 }
 
@@ -272,7 +283,7 @@ private fun skyLineup(channels: List<JSONObject>, selected: String, now: Long): 
 @Composable
 private fun T405SkyGuide(channels: List<JSONObject>, selected: String,
     onTune: (String) -> Unit, now: Long, savedCount: Int, uniqueCount: Int, pfSections: Long,
-    scheduleSections: Long) {
+    scheduleSections: Long, remoteFocus: FocusRequester? = null) {
     val stepMs = 30 * 60 * 1000L
     val base = now / stepMs * stepMs
     val visible = 8 // 4-hour window, page forward through actual EIT schedule.
@@ -285,7 +296,9 @@ private fun T405SkyGuide(channels: List<JSONObject>, selected: String,
     val localTime = remember { DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault()).withZone(ZoneId.systemDefault()) }
     val dayLabel = remember { DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()).withZone(ZoneId.systemDefault()) }
     val observedEvents = remember(channels, now / 60_000L) { channels.sumOf { guideEvents(it, now).count { e -> e.end > now } } }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+    Column(Modifier.fillMaxWidth()
+        .then(if (remoteFocus != null) Modifier.focusRequester(remoteFocus).focusable() else Modifier)
+        .clip(RoundedCornerShape(18.dp))
         .border(1.dp, Color(0xFF27394E), RoundedCornerShape(18.dp))
         .background(tvPanel).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -332,6 +345,7 @@ private fun T405SkyGuide(channels: List<JSONObject>, selected: String,
                                 Column(Modifier.width(142.dp).fillMaxHeight()
                                     .clip(RoundedCornerShape(7.dp))
                                     .background(if (active) Color(0xFF1E426B) else Color(0xFF182433))
+                                    .pmTvFocus(RoundedCornerShape(7.dp))
                                     .clickable { onTune(key) }.padding(8.dp),
                                     verticalArrangement = Arrangement.Center) {
                                     Text("${channel.optInt("number").takeIf { it > 0 } ?: "—"}  ${channel.optString("name")}",
@@ -353,6 +367,7 @@ private fun T405SkyGuide(channels: List<JSONObject>, selected: String,
                                             .clip(RoundedCornerShape(5.dp))
                                             .background(if (active) Color(0xFF245998) else if (event == current)
                                                 Color(0xFF24516C) else Color(0xFF24384F))
+                                            .pmTvFocus(RoundedCornerShape(5.dp))
                                             .clickable {
                                                 focusedEvent = event
                                                 focusedChannel = channel.optString("name")
@@ -390,7 +405,9 @@ private fun T405SkyGuide(channels: List<JSONObject>, selected: String,
 @Composable
 fun LiveTvScreen(onPlay: (String) -> Unit, onFullscreenChanged: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
-    val phoneUi = LocalConfiguration.current.smallestScreenWidthDp < 600
+    val tvUi = LocalPmTvMode.current
+    val phoneUi = !tvUi && LocalConfiguration.current.smallestScreenWidthDp < 600
+    val tvGuideFocus = remember { FocusRequester() }
     // Live T405 uses the native Siano C++ TS endpoint with libmpv, matching the
     // working native receiver/player split. Media3 is a clearly labelled fallback
     // only for Android ABIs where an operational libmpv.so is not bundled.
@@ -640,7 +657,42 @@ fun LiveTvScreen(onPlay: (String) -> Unit, onFullscreenChanged: (Boolean) -> Uni
             // Stop only when the viewer closes (MainActivity) or the user taps Stop.
         }
     }
-    Box(Modifier.fillMaxSize().clipToBounds().background(tvBg).onGloballyPositioned { coordinates ->
+    Box(Modifier.fillMaxSize().clipToBounds().background(tvBg)
+        .onPreviewKeyEvent { event ->
+            if (!tvUi || event.type != KeyEventType.KeyDown) false
+            else when (event.nativeKeyEvent.keyCode) {
+                AndroidKeyEvent.KEYCODE_CHANNEL_UP, AndroidKeyEvent.KEYCODE_CHANNEL_DOWN -> {
+                    if (guideChannels.isEmpty()) false else {
+                        val current = guideChannels.indexOfFirst { it.optString("key") == activeKey }
+                        val direction = if (event.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_CHANNEL_UP) 1 else -1
+                        val next = if (current < 0) 0 else (current + direction + guideChannels.size) % guideChannels.size
+                        tuneChannel(guideChannels[next].optString("key"))
+                        true
+                    }
+                }
+                AndroidKeyEvent.KEYCODE_GUIDE -> {
+                    tvGuideFocus.requestFocus()
+                    true
+                }
+                AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                AndroidKeyEvent.KEYCODE_MEDIA_PLAY,
+                AndroidKeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                    if (streamUrl.isEmpty()) false else {
+                        val shouldPlay = event.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_MEDIA_PLAY ||
+                            (event.nativeKeyEvent.keyCode != AndroidKeyEvent.KEYCODE_MEDIA_PAUSE && !isPlaying)
+                        if (useMpv) {
+                            if (NativeBridge.mpvPauseForT405(!shouldPlay)) isPlaying = shouldPlay
+                        } else {
+                            if (shouldPlay) player.play() else player.pause()
+                            isPlaying = shouldPlay
+                        }
+                        true
+                    }
+                }
+                else -> false
+            }
+        }
+        .onGloballyPositioned { coordinates ->
         val p = coordinates.positionInRoot()
         val next = IntOffset(p.x.toInt(), p.y.toInt())
         if (rootPixelPosition != next) rootPixelPosition = next
@@ -822,7 +874,8 @@ fun LiveTvScreen(onPlay: (String) -> Unit, onFullscreenChanged: (Boolean) -> Uni
             placeholder = { Text("⌕ Search Sky guide channels or programmes…") },
             singleLine = true, modifier = Modifier.fillMaxWidth())
         T405SkyGuide(filtered, activeKey, ::tuneChannel, System.currentTimeMillis(),
-            channels.size, guideChannels.size, status.optLong("eitNowNextSections"), status.optLong("eitScheduleSections"))
+            channels.size, guideChannels.size, status.optLong("eitNowNextSections"),
+            status.optLong("eitScheduleSections"), remoteFocus = if (tvUi) tvGuideFocus else null)
         if (message.isNotEmpty() || status.optString("error").isNotEmpty()) {
             Text(status.optString("error").ifEmpty { message }, color = tvMuted,
                 modifier = Modifier.fillMaxWidth().background(Color(0xFF142035), RoundedCornerShape(10.dp)).padding(12.dp),

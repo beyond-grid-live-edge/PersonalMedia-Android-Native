@@ -25,6 +25,10 @@ internal class StremioCatalogCache(context: Context) {
         )
     }
 
+    /** Explicit privacy action: purge cached catalogues for all Stremio accounts
+     * on this installation. Never touches downloaded media or the local library. */
+    fun clearAll(): Boolean = prefs.edit().clear().commit()
+
     private fun key(account: String, cat: StremioCatalog, genre: String): String {
         val input = listOf("v1", account.lowercase(), cat.addonId, cat.type, cat.id, genre).joinToString("\u0000")
         return MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))

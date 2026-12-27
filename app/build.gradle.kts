@@ -22,9 +22,11 @@ android {
         versionCode = 200012
         versionName = "20.0.12-android-play-m05e"
         ndk {
-            abiFilters += if (pmNativeTorrent && pmTorrentAbis == "arm64-v8a")
-                listOf("arm64-v8a")
-            else listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            abiFilters += when {
+                pmNativeTorrent && pmTorrentAbis == "arm64-v8a" -> listOf("arm64-v8a")
+                pmNativeTorrent && pmTorrentAbis == "dual" -> listOf("armeabi-v7a", "arm64-v8a")
+                else -> listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            }
         }
         externalNativeBuild {
             cmake {
